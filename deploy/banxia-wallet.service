@@ -1,0 +1,16 @@
+[Unit]
+Description=Banxia Wallet Self-Hosted Sync & Recurring Backend
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/banxia-wallet/backend
+EnvironmentFile=/opt/banxia-wallet/backend/.env
+ExecStart=/opt/banxia-wallet/backend/.venv/bin/python -m banxia_wallet_backend
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

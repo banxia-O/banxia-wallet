@@ -1,0 +1,17 @@
+# Caddy 反代配置示例（替换 wallet.example.com 为你的实际域名）
+# 仅对外转发客户端 /api/v1/* 与 /healthz，严禁将 /agent/* 暴露至公网
+
+wallet.example.com {
+    encode gzip
+
+    @public_api {
+        path /api/v1/* /healthz
+    }
+    handle @public_api {
+        reverse_proxy 127.0.0.1:8765
+    }
+
+    handle {
+        respond "Forbidden" 403
+    }
+}
