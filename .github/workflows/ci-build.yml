@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.41.1'
@@ -50,7 +50,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.BANXIA_KEY_ALIAS }}
         run: |
           python3 - <<'PY'
-          import base64, os, pathlib, sys
+          import base64, os, pathlib, subprocess, sys
           b64 = os.environ.get("KEYSTORE_B64", "").strip()
           sp = os.environ.get("STORE_PWD", "").strip()
           kp = os.environ.get("KEY_PWD", "").strip()
@@ -62,8 +62,11 @@ jobs:
               f"storePassword={sp}\nkeyPassword={kp}\nkeyAlias={alias}\nstoreFile=upload-keystore.jks\n",
               encoding="utf-8",
           )
+          subprocess.run(
+              ["keytool", "-list", "-keystore", "android/upload-keystore.jks", "-storepass", sp, "-alias", alias],
+              check=True,
+          )
           PY
-          keytool -list -keystore android/upload-keystore.jks -storepass "${STORE_PWD//$'\r'/}" -alias "${KEY_ALIAS//$'\r'/}" > /dev/null
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
