@@ -66,3 +66,21 @@ def advance_months_anchored(current: date, interval_months: int, anchor_day: int
     total_months = (current.year * 12 + (current.month - 1)) + interval_months
     target_year, target_month_zero = divmod(total_months, 12)
     return compute_scheduled_date(target_year, target_month_zero + 1, anchor_day)
+
+
+def advance_schedule(
+    current: date,
+    frequency_unit: str,
+    interval_count: int,
+    anchor_day: int,
+) -> date:
+    """按周期单位（day / week / month）与步长推进到下一计划日期。"""
+    if interval_count < 1:
+        raise ValueError(f"interval_count 必须 >= 1，收到: {interval_count}")
+    if frequency_unit == "day":
+        return current + timedelta(days=interval_count)
+    if frequency_unit == "week":
+        return current + timedelta(days=7 * interval_count)
+    if frequency_unit == "month":
+        return advance_months_anchored(current, interval_count, anchor_day)
+    raise ValueError(f"不支持的周期单位: {frequency_unit!r}")

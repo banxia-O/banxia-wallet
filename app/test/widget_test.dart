@@ -27,6 +27,27 @@ void main() {
     expect(feb, '2026-02-28');
     final mar = MoneyDateUtils.advanceMonthsAnchored(feb, 1, 31);
     expect(mar, '2026-03-31');
+
+    // 每日与每周推进及周几识别
+    expect(MoneyDateUtils.weekdayLabel('2026-12-03'), '周四');
+    expect(
+      MoneyDateUtils.advanceSchedule(
+        '2026-12-03',
+        frequencyUnit: 'week',
+        intervalCount: 1,
+        anchorDay: 3,
+      ),
+      '2026-12-10',
+    );
+    expect(
+      MoneyDateUtils.advanceSchedule(
+        '2026-12-31',
+        frequencyUnit: 'day',
+        intervalCount: 1,
+        anchorDay: 31,
+      ),
+      '2027-01-01',
+    );
   });
 
   test('离线记账、跨月退款核算、撤销恢复与同步推拉全链路', () async {

@@ -16,6 +16,7 @@ CategoryKind = Literal["expense", "income"]
 ChannelType = Literal["alipay", "wechat", "bank"]
 EntrySource = Literal["manual", "agent", "recurring"]
 TemplateStatus = Literal["active", "paused", "ended"]
+FrequencyUnit = Literal["day", "week", "month"]
 SyncOpType = Literal[
     "upsert_entry",
     "delete_entry",
@@ -68,6 +69,8 @@ class RecurringTemplateOut(BaseModel):
     amount_cents: int
     category_id: str
     start_date: str
+    frequency_unit: FrequencyUnit = "month"
+    interval_count: int = 1
     anchor_day: int
     interval_months: int
     next_run_date: str
@@ -161,6 +164,8 @@ class RecurringCreateIn(BaseModel):
     amount_cents: int = Field(..., gt=0, le=MAX_CENTS)
     category_id: str = Field(..., min_length=1, max_length=64)
     start_date: str
+    frequency_unit: FrequencyUnit = "month"
+    interval_count: int | None = Field(default=None, ge=1, le=365)
     anchor_day: int | None = Field(default=None, ge=1, le=31)
     interval_months: int = Field(default=1, ge=1, le=60)
     channel: str | None = None
@@ -182,6 +187,8 @@ class RecurringCreateIn(BaseModel):
 class RecurringUpdateIn(BaseModel):
     amount_cents: int | None = Field(default=None, gt=0, le=MAX_CENTS)
     category_id: str | None = Field(default=None, min_length=1, max_length=64)
+    frequency_unit: FrequencyUnit | None = None
+    interval_count: int | None = Field(default=None, ge=1, le=365)
     anchor_day: int | None = Field(default=None, ge=1, le=31)
     interval_months: int | None = Field(default=None, ge=1, le=60)
     next_run_date: str | None = None

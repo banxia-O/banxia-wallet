@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants.dart';
@@ -183,7 +185,7 @@ class RecurringScreen extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
               child: Center(
-                child: Text('暂无周期记账模板（如每月补助入账、每 3 个月房租）'),
+                child: Text('暂无周期记账模板（如每周基金定投、每月补助入账、季度房租）'),
               ),
             )
           else
@@ -196,9 +198,21 @@ class RecurringScreen extends StatelessWidget {
                 'ended': '已结束',
               }[tpl.status] ??
                   tpl.status;
-              final freqLabel = tpl.intervalMonths == 1
-                  ? '每月 ${tpl.anchorDay} 号'
-                  : '每 ${tpl.intervalMonths} 个月 · ${tpl.anchorDay} 号';
+              final String freqLabel;
+              if (tpl.frequencyUnit == 'day') {
+                freqLabel = tpl.intervalCount == 1
+                    ? '每日'
+                    : '每 ${tpl.intervalCount} 天';
+              } else if (tpl.frequencyUnit == 'week') {
+                final wk = MoneyDateUtils.weekdayLabel(tpl.nextRunDate);
+                freqLabel = tpl.intervalCount == 1
+                    ? '每周 · $wk'
+                    : '每 ${tpl.intervalCount} 周 · $wk';
+              } else {
+                freqLabel = tpl.intervalCount == 1
+                    ? '每月 ${tpl.anchorDay} 号'
+                    : '每 ${tpl.intervalCount} 个月 · ${tpl.anchorDay} 号';
+              }
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -350,11 +364,24 @@ class _RecurringEditorSheet extends StatefulWidget {
 }
 
 class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
+  static const List<(String, String)> _presetFrequencies = [
+    ('day:1', '每日'),
+    ('day:2', '每 2 天'),
+    ('week:1', '每周'),
+    ('week:2', '每 2 周'),
+    ('month:1', '每月'),
+    ('month:2', '每 2 个月'),
+    ('month:3', '每 3 个月'),
+    ('month:6', '每 6 个月'),
+    ('month:12', '每 12 个月'),
+  ];
+
   late String _entryType;
   late String _categoryId;
   late String _startOrNextDate;
+  late String _frequencyUnit;
+  late int _intervalCount;
   late int _anchorDay;
-  late int _intervalMonths;
   String? _channel;
   late final TextEditingController _amountCtrl;
   late final TextEditingController _channelNoteCtrl;
@@ -368,8 +395,9 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
     final t = widget.existing;
     _entryType = t?.entryType ?? 'expense';
     _startOrNextDate = t?.nextRunDate ?? MoneyDateUtils.todayBeijingStr();
+    _frequencyUnit = t?.frequencyUnit ?? 'month';
+    _intervalCount = t?.intervalCount ?? 1;
     _anchorDay = t?.anchorDay ?? MoneyDateUtils.parseDateStr(_startOrNextDate).day;
-    _intervalMonths = t?.intervalMonths ?? 1;
     _channel = t?.channel;
     _amountCtrl = TextEditingController(
       text: t != null ? MoneyDateUtils.centsToInputYuan(t.amountCents) : '',
@@ -392,15 +420,34 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
     super.dispose();
   }
 
+  String get _selectedFreqKey => '$_frequencyUnit:$_intervalCount';
+
   String get _previewNextDate {
     if (widget.existing != null) {
       return _startOrNextDate;
     }
     return MoneyDateUtils.previewFirstRunDate(
       startDate: _startOrNextDate,
+      frequencyUnit: _frequencyUnit,
       anchorDay: _anchorDay,
-      intervalMonths: _intervalMonths,
+      intervalCount: _intervalCount,
     );
+  }
+
+  String get _previewRuleHint {
+    final next = _previewNextDate;
+    if (_frequencyUnit == 'day') {
+      final label = _intervalCount == 1 ? '每日' : '每 $_intervalCount 天';
+      return '预计下一次入账日：$next（$label自动入账）';
+    }
+    if (_frequencyUnit == 'week') {
+      final wk = MoneyDateUtils.weekdayLabel(next);
+      final label = _intervalCount == 1
+          ? '每周${wk.substring(1)}'
+          : '每 $_intervalCount 周 · $wk';
+      return '预计下一次入账日：$next（$label自动入账）';
+    }
+    return '预计下一次入账日：$next（每月锚定 $_anchorDay 号，缺日月份自动落当月最后一天）';
   }
 
   Future<void> _pickDate() async {
@@ -441,8 +488,9 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
           amountCents: cents,
           categoryId: _categoryId,
           startDate: _startOrNextDate,
+          frequencyUnit: _frequencyUnit,
+          intervalCount: _intervalCount,
           anchorDay: _anchorDay,
-          intervalMonths: _intervalMonths,
           channel: _channel,
           channelNote: _channelNoteCtrl.text.trim(),
           note: _noteCtrl.text.trim(),
@@ -451,8 +499,10 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
         await widget.controller.updateRecurring(widget.existing!.id, {
           'amount_cents': cents,
           'category_id': _categoryId,
+          'frequency_unit': _frequencyUnit,
+          'interval_count': _intervalCount,
+          'interval_months': _frequencyUnit == 'month' ? _intervalCount : 1,
           'anchor_day': _anchorDay,
-          'interval_months': _intervalMonths,
           'next_run_date': _startOrNextDate,
           'channel': _channel,
           'channel_note': _channelNoteCtrl.text.trim(),
@@ -472,11 +522,19 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomPadding = 20.0 +
+        max(
+          MediaQuery.viewPaddingOf(context).bottom,
+          MediaQuery.viewInsetsOf(context).bottom,
+        );
     final cats = widget.controller.activeCategoriesForEntryType(_entryType);
+    final freqItems = <(String, String)>[..._presetFrequencies];
+    if (!freqItems.any((item) => item.$1 == _selectedFreqKey)) {
+      freqItems.add((_selectedFreqKey, '每 $_intervalCount ($_frequencyUnit)'));
+    }
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 20),
+      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomPadding),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -549,17 +607,23 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                DropdownButton<int>(
-                  value: _intervalMonths,
-                  items: const [
-                    DropdownMenuItem(value: 1, child: Text('每月')),
-                    DropdownMenuItem(value: 2, child: Text('每 2 个月')),
-                    DropdownMenuItem(value: 3, child: Text('每 3 个月')),
-                    DropdownMenuItem(value: 6, child: Text('每 6 个月')),
-                    DropdownMenuItem(value: 12, child: Text('每 12 个月')),
-                  ],
+                DropdownButton<String>(
+                  value: _selectedFreqKey,
+                  items: freqItems
+                      .map(
+                        (item) => DropdownMenuItem<String>(
+                          value: item.$1,
+                          child: Text(item.$2),
+                        ),
+                      )
+                      .toList(),
                   onChanged: (v) {
-                    if (v != null) setState(() => _intervalMonths = v);
+                    if (v == null) return;
+                    final parts = v.split(':');
+                    setState(() {
+                      _frequencyUnit = parts[0];
+                      _intervalCount = int.parse(parts[1]);
+                    });
                   },
                 ),
               ],
@@ -575,7 +639,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                '预计下一次入账日：$_previewNextDate（每月锚定 $_anchorDay 号，缺日月份自动落当月最后一天）',
+                _previewRuleHint,
                 style: const TextStyle(fontSize: 13),
               ),
             ),
@@ -603,7 +667,7 @@ class _RecurringEditorSheetState extends State<_RecurringEditorSheet> {
             TextField(
               controller: _noteCtrl,
               decoration: const InputDecoration(
-                labelText: '备注（选填，如研究生补助 / 房租）',
+                labelText: '备注（选填，如每周基金定投 / 补助 / 房租）',
                 isDense: true,
                 border: OutlineInputBorder(),
               ),

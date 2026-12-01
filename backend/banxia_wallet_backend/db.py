@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS recurring_templates (
     amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
     category_id TEXT NOT NULL REFERENCES categories(id),
     start_date TEXT NOT NULL,
+    frequency_unit TEXT NOT NULL DEFAULT 'month' CHECK(frequency_unit IN ('day', 'week', 'month')),
+    interval_count INTEGER NOT NULL DEFAULT 1 CHECK(interval_count >= 1),
     anchor_day INTEGER NOT NULL CHECK(anchor_day BETWEEN 1 AND 31),
     interval_months INTEGER NOT NULL CHECK(interval_months >= 1),
     next_run_date TEXT NOT NULL,
@@ -163,6 +165,24 @@ class Database:
             try:
                 conn.executescript(SCHEMA_SQL)
                 conn.execute("BEGIN IMMEDIATE;")
+                # 向后兼容升级：为旧版 recurring_templates 自动补齐每日/每周周期字段
+                existing_cols = {
+                    row["name"]
+                    for row in conn.execute(
+                        "PRAGMA table_info(recurring_templates);"
+                    ).fetchall()
+                }
+                if "frequency_unit" not in existing_cols:
+                    conn.execute(
+                        "ALTER TABLE recurring_templates ADD COLUMN frequency_unit TEXT NOT NULL DEFAULT 'month';"
+                    )
+                if "interval_count" not in existing_cols:
+                    conn.execute(
+                        "ALTER TABLE recurring_templates ADD COLUMN interval_count INTEGER NOT NULL DEFAULT 1;"
+                    )
+                    conn.execute(
+                        "UPDATE recurring_templates SET interval_count = interval_months;"
+                    )
                 conn.execute(
                     "INSERT OR IGNORE INTO meta(key, int_value) VALUES ('server_seq', 0);"
                 )

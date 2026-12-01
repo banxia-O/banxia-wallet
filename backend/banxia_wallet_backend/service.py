@@ -16,6 +16,7 @@ from .constants import (
 )
 from .dates import (
     advance_months_anchored,
+    advance_schedule,
     compute_scheduled_date,
     now_iso,
     parse_date_strict,
@@ -92,12 +93,21 @@ class LedgerService:
 
     @staticmethod
     def _row_to_template(row: sqlite3.Row) -> RecurringTemplateOut:
+        keys = row.keys()
+        freq = (row["frequency_unit"] if "frequency_unit" in keys else None) or "month"
+        icount = (
+            int(row["interval_count"])
+            if "interval_count" in keys and row["interval_count"] is not None
+            else int(row["interval_months"])
+        )
         return RecurringTemplateOut(
             id=row["id"],
             entry_type=row["entry_type"],
             amount_cents=int(row["amount_cents"]),
             category_id=row["category_id"],
             start_date=row["start_date"],
+            frequency_unit=freq,
+            interval_count=icount,
             anchor_day=int(row["anchor_day"]),
             interval_months=int(row["interval_months"]),
             next_run_date=row["next_run_date"],
@@ -179,7 +189,8 @@ class LedgerService:
 
             for tpl in due_templates:
                 tpl_id = tpl["id"]
-                interval_months = int(tpl["interval_months"])
+                freq = tpl["frequency_unit"] or "month"
+                icount = int(tpl["interval_count"] or tpl["interval_months"])
                 anchor_day = int(tpl["anchor_day"])
                 cur_date = parse_date_strict(tpl["next_run_date"])
                 ts = now_iso()
@@ -234,8 +245,8 @@ class LedgerService:
                         assert entry_row is not None
                         generated_entries.append(self._row_to_entry(entry_row))
 
-                    cur_date = advance_months_anchored(
-                        cur_date, interval_months, anchor_day
+                    cur_date = advance_schedule(
+                        cur_date, freq, icount, anchor_day
                     )
 
                 tpl_seq = self.db.next_seq(conn)
@@ -254,13 +265,39 @@ class LedgerService:
         self, req: RecurringCreateIn, as_of_date: str | None = None
     ) -> RecurringTemplateOut:
         start_dt = parse_date_strict(req.start_date)
+        freq = req.frequency_unit
+        icount = (
+            req.interval_count
+            if req.interval_count is not None
+            else req.interval_months
+        )
         anchor_day = req.anchor_day if req.anchor_day is not None else start_dt.day
-        first_run_dt = compute_scheduled_date(start_dt.year, start_dt.month, anchor_day)
-        if first_run_dt < start_dt:
-            first_run_dt = advance_months_anchored(
-                first_run_dt, req.interval_months, anchor_day
-            )
 
+        if freq == "month":
+            first_run_dt = compute_scheduled_date(
+                start_dt.year, start_dt.month, anchor_day
+            )
+            if first_run_dt < start_dt:
+                first_run_dt = advance_months_anchored(
+                    first_run_dt, icount, anchor_day
+                )
+        else:
+            first_run_dt = start_dt
+
+        # 防止误选过去年份导致每日/每周一次性暴增数百条流水
+        target_today = parse_date_strict(as_of_date or today_beijing_str())
+        probe_dt = first_run_dt
+        backfill_cnt = 0
+        while probe_dt <= target_today:
+            backfill_cnt += 1
+            if backfill_cnt > 120:
+                raise LedgerError(
+                    "首次入账日期过早（单次需补账超过 120 期），请确认首次日期年份是否选错",
+                    status_code=400,
+                )
+            probe_dt = advance_schedule(probe_dt, freq, icount, anchor_day)
+
+        compat_months = icount if freq == "month" else 1
         tpl_id = (req.id or "").strip() or str(uuid.uuid4())
         ts = now_iso()
 
@@ -277,10 +314,10 @@ class LedgerService:
                 """
                 INSERT INTO recurring_templates(
                     id, entry_type, amount_cents, category_id,
-                    start_date, anchor_day, interval_months, next_run_date,
+                    start_date, frequency_unit, interval_count, anchor_day, interval_months, next_run_date,
                     channel, channel_note, note, status,
                     created_at, updated_at, server_seq
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?);
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?);
                 """,
                 (
                     tpl_id,
@@ -288,8 +325,10 @@ class LedgerService:
                     req.amount_cents,
                     req.category_id,
                     req.start_date,
+                    freq,
+                    icount,
                     anchor_day,
-                    req.interval_months,
+                    compat_months,
                     first_run_dt.isoformat(),
                     req.channel,
                     req.channel_note.strip(),
@@ -337,13 +376,18 @@ class LedgerService:
                 if req.amount_cents is not None
                 else int(tpl["amount_cents"])
             )
+            new_freq = req.frequency_unit or (tpl["frequency_unit"] or "month")
+            old_icount = int(tpl["interval_count"] or tpl["interval_months"])
+            if req.interval_count is not None:
+                new_icount = req.interval_count
+            elif req.interval_months is not None:
+                new_icount = req.interval_months
+            else:
+                new_icount = old_icount
+            new_compat_months = new_icount if new_freq == "month" else 1
+
             new_anchor = (
                 req.anchor_day if req.anchor_day is not None else int(tpl["anchor_day"])
-            )
-            new_interval = (
-                req.interval_months
-                if req.interval_months is not None
-                else int(tpl["interval_months"])
             )
             new_status = req.status or tpl["status"]
             new_channel = (
@@ -364,22 +408,22 @@ class LedgerService:
                 next_dt = parse_date_strict(req.next_run_date)
             else:
                 next_dt = parse_date_strict(tpl["next_run_date"])
-                # 若修改了 anchor_day 但未显式指定 next_run_date，重新对齐同月锚定日
-                if req.anchor_day is not None:
+                # 按月模板若修改了 anchor_day 但未显式指定 next_run_date，重新对齐同月锚定日
+                if new_freq == "month" and req.anchor_day is not None:
                     reanchored = compute_scheduled_date(
                         next_dt.year, next_dt.month, new_anchor
                     )
                     if reanchored < target_today and tpl["status"] == "active":
                         reanchored = advance_months_anchored(
-                            reanchored, new_interval, new_anchor
+                            reanchored, new_icount, new_anchor
                         )
                     next_dt = reanchored
 
                 # 从 paused 恢复为 active 时，跳过暂停期间的过期期次（暂停期不补账）
                 if tpl["status"] == "paused" and new_status == "active":
                     while next_dt < target_today:
-                        next_dt = advance_months_anchored(
-                            next_dt, new_interval, new_anchor
+                        next_dt = advance_schedule(
+                            next_dt, new_freq, new_icount, new_anchor
                         )
 
             seq = self.db.next_seq(conn)
@@ -388,6 +432,8 @@ class LedgerService:
                 UPDATE recurring_templates
                 SET amount_cents = ?,
                     category_id = ?,
+                    frequency_unit = ?,
+                    interval_count = ?,
                     anchor_day = ?,
                     interval_months = ?,
                     next_run_date = ?,
@@ -402,8 +448,10 @@ class LedgerService:
                 (
                     new_amount,
                     new_category_id,
+                    new_freq,
+                    new_icount,
                     new_anchor,
-                    new_interval,
+                    new_compat_months,
                     next_dt.isoformat(),
                     new_channel,
                     new_channel_note,
@@ -508,9 +556,10 @@ class LedgerService:
 
             # 若关联的正是当前 next_run_date，把模板推进到下一周期
             if sched_str == tpl["next_run_date"]:
-                next_dt = advance_months_anchored(
+                next_dt = advance_schedule(
                     parse_date_strict(sched_str),
-                    int(tpl["interval_months"]),
+                    tpl["frequency_unit"] or "month",
+                    int(tpl["interval_count"] or tpl["interval_months"]),
                     int(tpl["anchor_day"]),
                 )
                 tpl_seq = self.db.next_seq(conn)

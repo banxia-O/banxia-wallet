@@ -98,8 +98,10 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: 半夏钱包 Android 安装包 (v1.0.1 · 固定签名)
+          tag_name: v1.0.2
+          name: 半夏钱包 Android 安装包 (v1.0.2 · 支持每日/每周周期记账)
           body: |
-            使用固定专属签名证书构建的 Android 正式版安装包（后续版本均可直接无损覆盖安装）。
+            使用固定专属签名证书构建，可直接覆盖安装 v1.0.1：
+            - 新增周期记账「每日 / 每 2 天 / 每周 / 每 2 周」选项（适合每周基金定投等固定收支）；
+            - 本地与服务端 SQLite 自动平滑迁移旧模板数据。
           files: app/build/app/outputs/flutter-apk/banxia-wallet.apk

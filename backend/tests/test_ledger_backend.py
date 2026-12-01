@@ -483,3 +483,95 @@ def test_agent_endpoints_and_strict_permission_isolation(app_env):
         headers={**_agent_headers(), "X-Forwarded-For": "203.0.113.5"},
     )
     assert proxied.status_code == 403
+
+
+def test_daily_weekly_recurring_and_legacy_schema_migration(app_env, tmp_path: Path):
+    """验证每日、每周（基金定投场景）、暂停恢复及旧版数据库平滑迁移。"""
+    import sqlite3
+    from banxia_wallet_backend.db import Database
+
+    _, service = app_env
+    assert isinstance(service, LedgerService)
+
+    # 1. 每周四基金定投 300 元（2026-12-03 起，每 1 周）
+    tpl_fund = service.create_recurring_template(
+        RecurringCreateIn(
+            entry_type="expense",
+            amount_cents=30000,
+            category_id="exp_other",
+            start_date="2026-12-03",
+            frequency_unit="week",
+            interval_count=1,
+            channel="alipay",
+            note="每周基金定投",
+        ),
+        as_of_date="2026-12-01",
+    )
+    assert tpl_fund.frequency_unit == "week"
+    assert tpl_fund.interval_count == 1
+    assert tpl_fund.next_run_date == "2026-12-03"
+
+    gen_weeks = service.run_due_recurring(as_of_date="2026-12-25")
+    assert [e.entry_date for e in gen_weeks] == [
+        "2026-12-03",
+        "2026-12-10",
+        "2026-12-17",
+        "2026-12-24",
+    ]
+
+    # 2. 每日记账模板 + 暂停恢复跳过暂停期
+    tpl_daily = service.create_recurring_template(
+        RecurringCreateIn(
+            entry_type="expense",
+            amount_cents=800,
+            category_id="exp_food",
+            start_date="2026-12-01",
+            frequency_unit="day",
+            interval_count=1,
+            note="每日豆浆早餐",
+        ),
+        as_of_date="2026-12-03",
+    )
+    assert tpl_daily.next_run_date == "2026-12-04"
+    service.update_recurring_template(
+        tpl_daily.id, RecurringUpdateIn(status="paused"), as_of_date="2026-12-03"
+    )
+    resumed_daily = service.update_recurring_template(
+        tpl_daily.id, RecurringUpdateIn(status="active"), as_of_date="2026-12-10"
+    )
+    # 12-04 ~ 12-09 暂停期不补账，12-10 恢复当天生成 12-10 并推进到 12-11
+    assert resumed_daily.next_run_date == "2026-12-11"
+
+    # 3. 模拟旧版无 frequency_unit 列的 SQLite 库，验证 init_schema 自动平滑迁移
+    old_db_path = tmp_path / "legacy_v1.db"
+    conn = sqlite3.connect(str(old_db_path))
+    conn.executescript(
+        """
+        CREATE TABLE categories (
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL, is_archived INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL, server_seq INTEGER NOT NULL
+        );
+        INSERT INTO categories VALUES ('exp_housing', 'expense', '住宿水电', 30, 0, '2026-12-01', 1);
+        CREATE TABLE recurring_templates (
+            id TEXT PRIMARY KEY, entry_type TEXT NOT NULL, amount_cents INTEGER NOT NULL,
+            category_id TEXT NOT NULL, start_date TEXT NOT NULL, anchor_day INTEGER NOT NULL,
+            interval_months INTEGER NOT NULL, next_run_date TEXT NOT NULL,
+            channel TEXT, channel_note TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            server_seq INTEGER NOT NULL
+        );
+        INSERT INTO recurring_templates VALUES (
+            'tpl_old_1', 'expense', 450000, 'exp_housing', '2026-01-10', 10, 3,
+            '2027-01-10', NULL, '', '房租', 'active', '2026-12-01', '2026-12-01', 2
+        );
+        """
+    )
+    conn.close()
+
+    migrated_db = Database(old_db_path)
+    migrated_svc = LedgerService(migrated_db)
+    tpls = migrated_svc.list_recurring_templates()
+    assert len(tpls) == 1
+    assert tpls[0].frequency_unit == "month"
+    assert tpls[0].interval_count == 3

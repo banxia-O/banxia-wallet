@@ -124,6 +124,8 @@ class RecurringTemplateModel {
   final int amountCents;
   final String categoryId;
   final String startDate;
+  final String frequencyUnit; // 'day' | 'week' | 'month'
+  final int intervalCount;
   final int anchorDay;
   final int intervalMonths;
   final String nextRunDate;
@@ -141,6 +143,8 @@ class RecurringTemplateModel {
     required this.amountCents,
     required this.categoryId,
     required this.startDate,
+    this.frequencyUnit = 'month',
+    this.intervalCount = 1,
     required this.anchorDay,
     required this.intervalMonths,
     required this.nextRunDate,
@@ -155,14 +159,19 @@ class RecurringTemplateModel {
 
   factory RecurringTemplateModel.fromMap(Map<String, dynamic> map) {
     final rawChannel = map['channel'] as String?;
+    final compatMonths = (map['interval_months'] as num?)?.toInt() ?? 1;
+    final freq = (map['frequency_unit'] as String?) ?? 'month';
+    final count = (map['interval_count'] as num?)?.toInt() ?? compatMonths;
     return RecurringTemplateModel(
       id: map['id'] as String,
       entryType: map['entry_type'] as String,
       amountCents: (map['amount_cents'] as num).toInt(),
       categoryId: map['category_id'] as String,
       startDate: map['start_date'] as String,
+      frequencyUnit: freq,
+      intervalCount: count,
       anchorDay: (map['anchor_day'] as num).toInt(),
-      intervalMonths: (map['interval_months'] as num).toInt(),
+      intervalMonths: compatMonths,
       nextRunDate: map['next_run_date'] as String,
       channel: (rawChannel != null && rawChannel.isNotEmpty) ? rawChannel : null,
       channelNote: (map['channel_note'] as String?) ?? '',
@@ -180,6 +189,8 @@ class RecurringTemplateModel {
         'amount_cents': amountCents,
         'category_id': categoryId,
         'start_date': startDate,
+        'frequency_unit': frequencyUnit,
+        'interval_count': intervalCount,
         'anchor_day': anchorDay,
         'interval_months': intervalMonths,
         'next_run_date': nextRunDate,

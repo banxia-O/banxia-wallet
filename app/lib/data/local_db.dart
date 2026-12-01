@@ -24,13 +24,26 @@ class LocalLedgerDb {
     final db = await dbFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON;');
         },
         onCreate: (db, version) async {
           await _createSchema(db);
           await _seedDefaults(db);
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute(
+              "ALTER TABLE recurring_templates ADD COLUMN frequency_unit TEXT NOT NULL DEFAULT 'month';",
+            );
+            await db.execute(
+              'ALTER TABLE recurring_templates ADD COLUMN interval_count INTEGER NOT NULL DEFAULT 1;',
+            );
+            await db.execute(
+              'UPDATE recurring_templates SET interval_count = interval_months;',
+            );
+          }
         },
       ),
     );
@@ -85,6 +98,8 @@ class LocalLedgerDb {
         amount_cents INTEGER NOT NULL,
         category_id TEXT NOT NULL,
         start_date TEXT NOT NULL,
+        frequency_unit TEXT NOT NULL DEFAULT 'month',
+        interval_count INTEGER NOT NULL DEFAULT 1,
         anchor_day INTEGER NOT NULL,
         interval_months INTEGER NOT NULL,
         next_run_date TEXT NOT NULL,

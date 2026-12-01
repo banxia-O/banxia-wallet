@@ -126,16 +126,64 @@ class MoneyDateUtils {
     return computeScheduledDate(targetYear, targetMonth, anchorDay);
   }
 
+  static String weekdayLabel(String ymd) {
+    const names = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final parts = ymd.split('-');
+    final dt = DateTime.utc(
+      int.parse(parts[0]),
+      int.parse(parts[1]),
+      int.parse(parts[2]),
+    );
+    return names[dt.weekday - 1];
+  }
+
+  static String advanceSchedule(
+    String currentYmd, {
+    required String frequencyUnit,
+    required int intervalCount,
+    required int anchorDay,
+  }) {
+    if (frequencyUnit == 'day') {
+      final parts = currentYmd.split('-');
+      final dt = DateTime.utc(
+        int.parse(parts[0]),
+        int.parse(parts[1]),
+        int.parse(parts[2]),
+      ).add(Duration(days: intervalCount));
+      return formatDate(dt.year, dt.month, dt.day);
+    }
+    if (frequencyUnit == 'week') {
+      final parts = currentYmd.split('-');
+      final dt = DateTime.utc(
+        int.parse(parts[0]),
+        int.parse(parts[1]),
+        int.parse(parts[2]),
+      ).add(Duration(days: 7 * intervalCount));
+      return formatDate(dt.year, dt.month, dt.day);
+    }
+    return advanceMonthsAnchored(currentYmd, intervalCount, anchorDay);
+  }
+
   /// 保存周期模板前，本地实时预览首次/下次计划入账日（对齐服务端规则）。
   static String previewFirstRunDate({
     required String startDate,
+    String frequencyUnit = 'month',
     required int anchorDay,
-    required int intervalMonths,
+    int? intervalCount,
+    int intervalMonths = 1,
   }) {
+    if (frequencyUnit != 'month') {
+      return startDate;
+    }
+    final step = intervalCount ?? intervalMonths;
     final startDt = parseDateStr(startDate);
-    final candidate = computeScheduledDate(startDt.year, startDt.month, anchorDay);
+    final candidate = computeScheduledDate(
+      startDt.year,
+      startDt.month,
+      anchorDay,
+    );
     if (candidate.compareTo(startDate) < 0) {
-      return advanceMonthsAnchored(candidate, intervalMonths, anchorDay);
+      return advanceMonthsAnchored(candidate, step, anchorDay);
     }
     return candidate;
   }

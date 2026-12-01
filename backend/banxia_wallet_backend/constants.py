@@ -8,6 +8,7 @@ CATEGORY_KINDS: Final[frozenset[str]] = frozenset({"expense", "income"})
 CHANNELS: Final[frozenset[str]] = frozenset({"alipay", "wechat", "bank"})
 ENTRY_SOURCES: Final[frozenset[str]] = frozenset({"manual", "agent", "recurring"})
 TEMPLATE_STATUSES: Final[frozenset[str]] = frozenset({"active", "paused", "ended"})
+FREQUENCY_UNITS: Final[frozenset[str]] = frozenset({"day", "week", "month"})
 
 DEFAULT_EXPENSE_OTHER_ID: Final[str] = "exp_other"
 DEFAULT_INCOME_OTHER_ID: Final[str] = "inc_other"
