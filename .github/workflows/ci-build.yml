@@ -49,13 +49,21 @@ jobs:
           KEY_PWD: ${{ secrets.BANXIA_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.BANXIA_KEY_ALIAS }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Missing BANXIA_KEYSTORE_BASE64 secret! Refusing to build with ephemeral debug keystore."
-            exit 1
-          fi
-          printf "%s" "$KEYSTORE_B64" | base64 --decode > android/upload-keystore.jks
-          printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n" \
-            "$STORE_PWD" "$KEY_PWD" "$KEY_ALIAS" > android/key.properties
+          python3 - <<'PY'
+          import base64, os, pathlib, sys
+          b64 = os.environ.get("KEYSTORE_B64", "").strip()
+          sp = os.environ.get("STORE_PWD", "").strip()
+          kp = os.environ.get("KEY_PWD", "").strip()
+          alias = os.environ.get("KEY_ALIAS", "").strip()
+          if not (b64 and sp and kp and alias):
+              sys.exit("Missing release signing secrets!")
+          pathlib.Path("android/upload-keystore.jks").write_bytes(base64.b64decode(b64))
+          pathlib.Path("android/key.properties").write_text(
+              f"storePassword={sp}\nkeyPassword={kp}\nkeyAlias={alias}\nstoreFile=upload-keystore.jks\n",
+              encoding="utf-8",
+          )
+          PY
+          keytool -list -keystore android/upload-keystore.jks -storepass "${STORE_PWD//$'\r'/}" -alias "${KEY_ALIAS//$'\r'/}" > /dev/null
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
