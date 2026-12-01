@@ -2,7 +2,7 @@ name: CI & Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, test-apk]
   workflow_dispatch:
 
 permissions:
@@ -42,22 +42,53 @@ jobs:
           channel: 'stable'
       - name: Install sqlite3 library for FFI tests
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Configure Fixed Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.BANXIA_KEYSTORE_BASE64 }}
+          STORE_PWD: ${{ secrets.BANXIA_STORE_PASSWORD }}
+          KEY_PWD: ${{ secrets.BANXIA_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BANXIA_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Missing BANXIA_KEYSTORE_BASE64 secret! Refusing to build with ephemeral debug keystore."
+            exit 1
+          fi
+          printf "%s" "$KEYSTORE_B64" | base64 --decode > android/upload-keystore.jks
+          printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n" \
+            "$STORE_PWD" "$KEY_PWD" "$KEY_ALIAS" > android/key.properties
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
       - run: flutter build apk --release
-      - name: Rename APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/banxia-wallet.apk
+      - name: Package APK Artifacts
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/banxia-wallet.apk
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/banxia-wallet-test-1.0.1.apk
       - uses: actions/upload-artifact@v4
         with:
           name: banxia-wallet-apk
-          path: app/build/app/outputs/flutter-apk/banxia-wallet.apk
-      - name: Publish Latest APK Release
+          path: app/build/app/outputs/flutter-apk/banxia-wallet-test-1.0.1.apk
+      - name: Publish Test Pre-Release APK (test-apk branch only)
+        if: github.ref == 'refs/heads/test-apk'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          name: 半夏钱包 Android 首版安装包 (v0.1.0)
+          tag_name: v1.0.1-test
+          name: 半夏钱包测试包 (v1.0.1-test · 固定签名)
+          prerelease: true
+          make_latest: false
           body: |
-            自动构建通过后端 Pytest 与 Flutter 测试后生成的 Android 安装包。
-            手机浏览器下载 `banxia-wallet.apk` 即可直接安装使用（离线可用；在「设置」填入归澜 VPS 地址与 `BANXIA_APP_TOKEN` 开启同步与周期记账）。
+            独立测试分支构建包（不影响现网 v0.1.0）：
+            - 修复「记一笔 / 编辑流水」底部按钮被三键导航栏遮挡；
+            - 更换深松绿自适应矢量桌面图标与各密度 mipmap；
+            - 已启用固定专属签名证书（SHA-256: `71:C8:A8:E0:14:C5:91:FD:5E:0B:18:E9:08:15:9C:5D:8B:5E:B0:DC:E5:FC:81:13:A3:67:78:65:99:BB:9E:8A`）。
+            ⚠️ 注意：若旧版 v0.1.0 内已有未同步真账，请先在旧版同步至 VPS 或导出 CSV 后再替换安装；从本测试包起，后续所有正式版均可直接无损覆盖安装。
+          files: app/build/app/outputs/flutter-apk/banxia-wallet-test-1.0.1.apk
+      - name: Publish Official Release APK (main branch only)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1
+          name: 半夏钱包 Android 安装包 (v1.0.1 · 固定签名)
+          body: |
+            使用固定专属签名证书构建的 Android 正式版安装包（后续版本均可直接无损覆盖安装）。
           files: app/build/app/outputs/flutter-apk/banxia-wallet.apk

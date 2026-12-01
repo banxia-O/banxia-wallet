@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants.dart';
@@ -166,12 +168,16 @@ class _EntryEditorSheetState extends State<EntryEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomPadding = 20.0 +
+        max(
+          MediaQuery.viewPaddingOf(context).bottom,
+          MediaQuery.viewInsetsOf(context).bottom,
+        );
     final categories = _availableCategories(_entryType);
     final channelTitle = WalletConstants.channelFieldLabel(_entryType);
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 20),
+      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomPadding),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

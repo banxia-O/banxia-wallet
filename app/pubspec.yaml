@@ -1,7 +1,7 @@
 name: banxia_wallet
 description: "半夏钱包：个人生活收支账本（Android 本地优先 + 自托管同步）"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.11.0

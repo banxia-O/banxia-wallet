@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 将 104x104 图标版心等比落入 Android Adaptive Icon 中央 72x72 可视区，保持原稿构图比例且圆形遮罩不裁角 -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <path
+            android:fillColor="#83D8B1"
+            android:pathData="M47 49C34 48 27 39 28 25C41 24 53 29 56 39C58 45 53 49 47 49Z" />
+        <path
+            android:fillColor="#FFF5E1"
+            android:pathData="M34 45H70C77 45 82 50 82 57V68C82 75 77 80 70 80H34C27 80 22 75 22 68V57C22 50 27 45 34 45Z" />
+        <path
+            android:fillColor="#16493D"
+            android:pathData="M83 56H71a6.5 6.5 0 0 0 0 13h12Z" />
+        <path
+            android:fillColor="#FFF5E1"
+            android:pathData="M71,60.4a2.1,2.1 0 1,0 0,4.2a2.1,2.1 0 1,0 0,-4.2Z" />
+    </group>
+</vector>

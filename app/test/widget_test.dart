@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -179,5 +180,79 @@ void main() {
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
     expect(find.text('VPS 同步与凭据'), findsOneWidget);
+  });
+
+  testWidgets('记一笔弹窗在三键导航栏与小屏弹出键盘时均不被遮挡且无溢出', (
+    WidgetTester tester,
+  ) async {
+    late LocalLedgerDb db;
+    late WalletController controller;
+    await tester.runAsync(() async {
+      db = await LocalLedgerDb.open(
+        factory: databaseFactoryFfi,
+        overridePath: inMemoryDatabasePath,
+      );
+      controller = WalletController(
+        db: db,
+        api: WalletApiClient(),
+        credentialStore: MemoryCredentialStore(),
+      );
+      await controller.initialize();
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => db.close());
+    });
+
+    // 1. 模拟 392x800 手机 + 底部 48dp 三键导航栏（键盘收起）
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(392, 800);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetViewPadding();
+      tester.view.resetPadding();
+      tester.view.resetViewInsets();
+    });
+
+    await tester.pumpWidget(BanxiaWalletApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('记一笔'));
+    await tester.pumpAndSettle();
+
+    final saveBtnFinder = find.widgetWithText(FilledButton, '保存入账');
+    await tester.ensureVisible(saveBtnFinder);
+    await tester.pumpAndSettle();
+
+    final btnRect3Nav = tester.getRect(saveBtnFinder);
+    // 三键导航栏顶边在 y = 800 - 48 = 752；底部预留 20dp 后，按钮下缘应 <= 732
+    expect(btnRect3Nav.bottom, closeTo(800.0 - 48.0 - 20.0, 1.0));
+
+    // 2. 模拟 360x640 小屏 + 260dp 键盘弹出（同时存在 48dp 系统导航栏，只取 max(48, 260)=260）
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 0);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    await tester.enterText(find.byType(TextField).first, '18.5');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(saveBtnFinder);
+    await tester.pumpAndSettle();
+
+    final btnRectKb = tester.getRect(saveBtnFinder);
+    // 键盘顶边在 y = 640 - 260 = 380；底部只算一次 20 + max(48, 260) = 280，下缘应 <= 360
+    expect(btnRectKb.bottom, closeTo(640.0 - 260.0 - 20.0, 1.0));
+
+    await tester.tap(saveBtnFinder);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pumpAndSettle();
+    expect(controller.monthEntries.length, 1);
   });
 }
